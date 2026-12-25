@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>科目三 GPS 语音播报</title>
+  <style>
+    :root {
+      --bg: #121212;
+      --card: #1e1e1e;
+      --text: #f0f0f0;
+      --muted: #9aa0a6;
+      --primary: #1a73e8;
+      --success: #2e7d32;
+      --danger: #d32f2f;
+      --warn: #ed6c02;
+      --border: #333;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 12px;
+      padding-bottom: 40px;
+      line-height: 1.5;
+    }
+    h1 { font-size: 1.25rem; text-align: center; margin-bottom: 12px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .status-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      text-align: center;
+    }
+    .stat-box {
+      background: #2a2a2a;
+      padding: 8px 4px;
+      border-radius: 8px;
+    }
+    .stat-label { font-size: 0.75rem; color: var(--muted); }
+    .stat-val { font-size: 1.1rem; font-weight: bold; margin-top: 2px; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 0.75rem;
+      font-weight: bold;
+    }
+    .badge-ok { background: var(--success); color: #fff; }
+    .badge-warn { background: var(--warn); color: #fff; }
+    .badge-err { background: var(--danger); color: #fff; }
+    .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+    button {
+      flex: 1;
+      padding: 12px 10px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: bold;
+      color: #fff;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:active { opacity: 0.8; }
+    .btn-primary { background: var(--primary); }
+    .btn-success { background: var(--success); }
+    .btn-danger { background: var(--danger); }
+    .btn-muted { background: #444; }
+    .form-group { margin-bottom: 10px; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
+    select, input[type="text"], input[type="number"] {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #2a2a2a;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .point-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .point-item:last-child { border-bottom: none; }
+    .point-info { flex: 1; padding-right: 8px; }
+    .point-title { font-weight: bold; font-size: 0.95rem; }
+    .point-meta { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+    .point-del {
+      flex: 0 0 auto;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      background: #5c1a1a;
+    }
+    .triggered { opacity: 0.5; text-decoration: line-through; }
+    #logBox {
+      font-size: 0.8rem;
+      color: #8ab4f8;
+      margin-top: 8px;
+      min-height: 20px;
+      text-align: center;
+    }
+    .flex-between { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+
+  <h1>科目三 GPS 模拟播报</h1>
+
+  <!-- 状态面板 -->
+  <div class="card">
+    <div class="flex-between">
+      <span id="gpsStatus" class="badge badge-warn">等待开启 GPS</span>
+      <span id="wakeStatus" class="badge badge-warn">常亮未开启</span>
+    </div>
+    <div class="status-grid">
+      <div class="stat-box">
+        <div class="stat-label">车速 (km/h)</div>
+        <div class="stat-val" id="valSpeed">0.0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">航向角 (°)</div>
+        <div class="stat-val" id="valHeading">--</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">GPS 精度 (m)</div>
+        <div class="stat-val" id="valAcc">--</div>
+      </div>
+    </div>
+    <div id="logBox">点击下方“开始模拟考试”激活定位与语音</div>
+    <div class="btn-row">
+      <button id="btnToggleExam" class="btn-success" onclick="toggleExam()">开始模拟考试</button>
+      <button class="btn-muted" style="flex:0.45" onclick="testTTS()">测试语音</button>
+    </div>
+  </div>
+
+  <!-- 采点面板 -->
+  <div class="card">
+    <div class="flex-between">
+      <strong>录制考场点位（采点）</strong>
+      <span style="font-size:0.75rem;color:var(--muted)">建议提前 20~30 米点击</span>
+    </div>
+    <div class="form-group">
+      <label>快捷选择项目</label>
+      <select id="presetSelect" onchange="applyPreset()">
+        <option value="">-- 选择常用科目三项目 --</option>
+        <option value="前方通过学校区域">前方通过学校区域</option>
+        <option value="前方通过人行横道">前方通过人行横道</option>
+        <option value="前方通过公共汽车站">前方通过公共汽车站</option>
+        <option value="前方路口直行">前方路口直行</option>
+        <option value="前方路口左转">前方路口左转</option>
+        <option value="前方路口右转">前方路口右转</option>
+        <option value="请保持直线行驶">请保持直线行驶</option>
+        <option value="结束直线行驶">结束直线行驶</option>
+        <option value="请变更车道">请变更车道</option>
+        <option value="请超越前方车辆">请超越前方车辆</option>
+        <option value="请选择合适地点掉头">请选择合适地点掉头</option>
+        <option value="请靠边停车">请靠边停车</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>播报内容（可自定义修改）</label>
+      <input type="text" id="pointName" placeholder="例如：前方通过学校区域" />
+    </div>
+    <div class="form-group" style="display:flex; gap:8px;">
+      <div style="flex:1">
+        <label>触发半径 (米)</label>
+        <input type="number" id="pointRadius" value="20" min="5" max="100" />
+      </div>
+      <div style="flex:1">
+        <label>航向角校验</label>
+        <select id="useHeading">
+          <option value="1">开启 (防反向误报)</option>
+          <option value="0">忽略方向 (双向触发)</option>
+        </select>
+      </div>
+    </div>
+    <button class="btn-primary" style="width:100%" onclick="recordPoint()">记录当前位置为播报点</button>
+  </div>
+
+  <!-- 点位列表 -->
+  <div class="card">
+    <div class="flex-between">
+      <strong>已保存点位 (<span id="pointCount">0</span>)</strong>
+      <div>
+        <button class="btn-muted" style="padding:4px 8px;font-size:0.75rem" onclick="resetTriggers()">重置状态</button>
+        <button class="btn-muted" style="padding:4px 8px;font-size:0.75rem" onclick="exportData()">导出</button>
+        <button class="btn-muted" style="padding:4px 8px;font-size:0.75rem" onclick="importData()">导入</button>
+      </div>
+    </div>
+    <div id="pointList"></div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'kemu3_gps_points_v1';
+    let points = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    let watchId = null;
+    let isExamRunning = false;
+    let wakeLock = null;
+    let currentPos = { lat: null, lon: null, heading: null, speed: 0, accuracy: 999 };
+
+    // 初始化渲染
+    renderPoints();
+    startGPS();
+
+    // 1. 语音播报 (TTS)
+    function speak(text) {
+      if (!('speechSynthesis' in window)) {
+        setLog('当前浏览器不支持语音播报');
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'zh-CN';
+      utter.rate = 1.0;
+      utter.volume = 1.0;
+      window.speechSynthesis.speak(utter);
+      setLog('正在播报：' + text);
+    }
+
+    function testTTS() {
+      speak('语音播报正常，请系好安全带，准备开始考试');
+    }
+
+    // 2. 屏幕常亮 (Wake Lock API)
+    async function requestWakeLock() {
+      const badge = document.getElementById('wakeStatus');
+      if ('wakeLock' in navigator) {
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+          badge.textContent = '屏幕常亮中';
+          badge.className = 'badge badge-ok';
+          wakeLock.addEventListener('release', () => {
+            badge.textContent = '常亮已释放';
+            badge.className = 'badge badge-warn';
+          });
+        } catch (err) {
+          badge.textContent = '常亮受限';
+          badge.className = 'badge badge-err';
+        }
+      } else {
+        badge.textContent = '不支持常亮';
+        badge.className = 'badge badge-warn';
+      }
+    }
+
+    function releaseWakeLock() {
+      if (wakeLock !== null) {
+        wakeLock.release();
+        wakeLock = null;
+      }
+    }
+
+    // 切回页面时自动恢复常亮
+    document.addEventListener('visibilitychange', () => {
+      if (isExamRunning && document.visibilityState === 'visible') {
+        requestWakeLock();
+      }
+    });
+
+    // 3. 开启 GPS 监听
+    function startGPS() {
+      const gpsBadge = document.getElementById('gpsStatus');
+      if (!navigator.geolocation) {
+        gpsBadge.textContent = '不支持 GPS';
+        gpsBadge.className = 'badge badge-err';
+        return;
+      }
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const c = pos.coords;
+          currentPos = {
+            lat: c.latitude,
+            lon: c.longitude,
+            heading: (c.heading !== null && !isNaN(c.heading)) ? c.heading : null,
+            speed: (c.speed !== null && !isNaN(c.speed)) ? c.speed : 0,
+            accuracy: c.accuracy || 999
+          };
+
+          gpsBadge.textContent = currentPos.accuracy <= 25 ? 'GPS 信号良好' : 'GPS 精度较低';
+          gpsBadge.className = currentPos.accuracy <= 25 ? 'badge badge-ok' : 'badge badge-warn';
+
+          document.getElementById('valSpeed').textContent = (currentPos.speed * 3.6).toFixed(1);
+          document.getElementById('valHeading').textContent = currentPos.heading !== null ? Math.round(currentPos.heading) + '°' : '--';
+          document.getElementById('valAcc').textContent = Math.round(currentPos.accuracy);
+
+          if (isExamRunning) {
+            checkTriggers();
+          }
+          renderPoints();
+        },
+        (err) => {
+          gpsBadge.textContent = 'GPS 失败: ' + err.code;
+          gpsBadge.className = 'badge badge-err';
+          setLog('请确保使用 HTTPS 网址并允许浏览器获取定位权限');
+        },
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+      );
+    }
+
+    // 4. 距离计算 (Haversine 公式，返回米)
+    function getDistance(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    // 5. 航向角差值计算 (0~180度)
+    function getAngleDiff(a, b) {
+      let diff = Math.abs(a - b) % 360;
+      return diff > 180 ? 360 - diff : diff;
+    }
+
+    // 6. 核心触发判定
+    function checkTriggers() {
+      // 过滤漂移严重的数据
+      if (currentPos.accuracy > 35 || currentPos.lat === null) return;
+
+      for (let p of points) {
+        if (p.triggered) continue;
+
+        const dist = getDistance(currentPos.lat, currentPos.lon, p.lat, p.lon);
+        if (dist <= p.radius) {
+          // 如果该点开启了航向角校验
+          if (p.heading !== -1) {
+            // 车速太慢(小于3.6km/h)或无航向数据时，暂不触发方向点
+            if (currentPos.heading === null || currentPos.speed < 1.0) continue;
+            const angleDiff = getAngleDiff(currentPos.heading, p.heading);
+            if (angleDiff > 45) continue;
+          }
+
+          p.triggered = true;
+          speak(p.name);
+          break; // 单次定位只触发一个点
+        }
+      }
+    }
+
+    // 7. 考试模式开关
+    function toggleExam() {
+      const btn = document.getElementById('btnToggleExam');
+      isExamRunning = !isExamRunning;
+      if (isExamRunning) {
+        btn.textContent = '停止模拟考试';
+        btn.className = 'btn-danger';
+        points.forEach(p => p.triggered = false);
+        requestWakeLock();
+        startGPS();
+        // 必须由用户点击事件直接触发一次语音，解锁手机浏览器的静音限制
+        speak('开始模拟考试，请起步');
+      } else {
+        btn.textContent = '开始模拟考试';
+        btn.className = 'btn-success';
+        releaseWakeLock();
+        setLog('已停止模拟考试');
+      }
+      renderPoints();
+    }
+
+    // 8. 采点逻辑
+    function applyPreset() {
+      const val = document.getElementById('presetSelect').value;
+      if (val) document.getElementById('pointName').value = val;
+    }
+
+    function recordPoint() {
+      const name = document.getElementById('pointName').value.trim();
+      const radius = parseFloat(document.getElementById('pointRadius').value) || 20;
+      const useHeading = document.getElementById('useHeading').value === '1';
+
+      if (!name) return alert('请先选择或输入播报内容');
+      if (currentPos.lat === null) return alert('尚未获取到 GPS 定位，请到室外开阔处重试');
+
+      let savedHeading = -1;
+      if (useHeading) {
+        if (currentPos.heading === null || currentPos.speed < 0.8) {
+          const ok = confirm('当前车速过慢，无法获取准确车头方向（航向角）。\n点击“确定”将忽略方向保存（双向触发），点击“取消”请在车辆行驶中重新采点。');
+          if (!ok) return;
+          savedHeading = -1;
+        } else {
+          savedHeading = Math.round(currentPos.heading);
+        }
+      }
+
+      points.push({
+        id: Date.now(),
+        name,
+        lat: currentPos.lat,
+        lon: currentPos.lon,
+        heading: savedHeading,
+        radius,
+        triggered: false
+      });
+
+      savePoints();
+      renderPoints();
+      speak('已记录：' + name);
+      document.getElementById('pointName').value = '';
+      document.getElementById('presetSelect').value = '';
+    }
+
+    function deletePoint(id) {
+      if (!confirm('确定删除这个播报点吗？')) return;
+      points = points.filter(p => p.id !== id);
+      savePoints();
+      renderPoints();
+    }
+
+    function resetTriggers() {
+      points.forEach(p => p.triggered = false);
+      renderPoints();
+      setLog('所有点位已重置，可重新开始练车');
+    }
+
+    function savePoints() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(points));
+    }
+
+    // 9. 导入/导出备份
+    function exportData() {
+      const dataStr = JSON.stringify(points);
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(dataStr).then(() => alert('路线数据已复制到剪贴板，可粘贴到微信收藏或备忘录备份！'));
+      } else {
+        prompt('请全选复制以下路线数据：', dataStr);
+      }
+    }
+
+    function importData() {
+      const input = prompt('请粘贴之前导出的路线 JSON 数据：');
+      if (!input) return;
+      try {
+        const parsed = JSON.parse(input);
+        if (Array.isArray(parsed)) {
+          points = parsed;
+          savePoints();
+          renderPoints();
+          alert('成功导入 ' + points.length + ' 个点位！');
+        }
+      } catch (e) {
+        alert('数据格式错误，导入失败');
+      }
+    }
+
+    function renderPoints() {
+      const list = document.getElementById('pointList');
+      document.getElementById('pointCount').textContent = points.length;
+      if (points.length === 0) {
+        list.innerHTML = '<div style="text-align:center;color:var(--muted);padding:16px 0;font-size:0.85rem">暂无点位，请在车上行驶时点击上方“记录当前位置”</div>';
+        return;
+      }
+      list.innerHTML = points.map(p => {
+        const distText = currentPos.lat !== null
+          ? Math.round(getDistance(currentPos.lat, currentPos.lon, p.lat, p.lon)) + 'm'
+          : '--';
+        const dirText = p.heading === -1 ? '双向' : `方向 ${p.heading}°`;
+        return `
+          <div class="point-item">
+            <div class="point-info ${p.triggered ? 'triggered' : ''}">
+              <div class="point-title">${p.name} ${p.triggered ? '(已报)' : ''}</div>
+              <div class="point-meta">距当前 ${distText} · 半径 ${p.radius}m · ${dirText}</div>
+            </div>
+            <button class="point-del" onclick="deletePoint(${p.id})">删除</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function setLog(msg) {
+      document.getElementById('logBox').textContent = msg;
+    }
+  </script>
+</body>
+</html>
